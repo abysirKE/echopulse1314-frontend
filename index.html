@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>EchoPulse1314 Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100 p-6 font-sans">
+
+  <header class="mb-6">
+    <h1 class="text-3xl font-bold text-gray-800">EchoPulse1314</h1>
+    <p class="text-gray-600">Culturally intelligent storytelling from community voices</p>
+  </header>
+
+  <section id="user-selector" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Select Contributor</h2>
+    <select id="user-dropdown" class="border p-2 rounded w-full" onchange="changeUser()">
+      <option value="1">User 1</option>
+    </select>
+  </section>
+
+  <section id="user-summary" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Contributor Summary</h2>
+    <div id="summary-content" class="space-y-2"></div>
+  </section>
+
+  <section id="analytics-chart" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Contributor Analytics</h2>
+    <canvas id="emotionChart" width="400" height="200"></canvas>
+  </section>
+
+  <section id="summary" class="bg-white p-4 rounded shadow mb-4"></section>
+  <section id="tag-cloud" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Tag Cloud</h2>
+    <ul id="tag-cloud-list" class="list-disc ml-6"></ul>
+  </section>
+  <section id="seasonal-events" class="bg-white p-4 rounded shadow mb-4"></section>
+  <section id="story-paragraphs" class="bg-white p-4 rounded shadow mb-4"></section>
+
+  <section id="comment-form" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Submit a Comment</h2>
+    <form onsubmit="submitComment(event)">
+      <label for="user_id">User ID:</label><br>
+      <input type="number" id="user_id" name="user_id" value="1" required class="border p-2 rounded w-full mb-2"><br>
+
+      <label for="text">Comment:</label><br>
+      <textarea id="text" name="text" rows="4" required class="border p-2 rounded w-full mb-2"></textarea><br>
+
+      <button type="submit" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">Submit</button>
+    </form>
+    <p id="submit-status" class="mt-2 text-green-600"></p>
+  </section>
+
+  <section id="comment-filters" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Filter Comments</h2>
+    <label for="emotion-filter">Emotion:</label>
+    <input type="text" id="emotion-filter" class="border p-2 rounded w-full mb-2" placeholder="e.g. joy, reflective">
+
+    <label for="tag-filter">Tag:</label>
+    <input type="text" id="tag-filter" class="border p-2 rounded w-full mb-2" placeholder="e.g. harambee, lake">
+
+    <button onclick="applyFilters()" class="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600">Apply Filters</button>
+  </section>
+
+  <section id="recent-comments" class="bg-white p-4 rounded shadow mb-4">
+    <h2 class="text-xl font-semibold mb-2">Recent Comments</h2>
+    <ul id="comment-list" class="list-disc ml-6"></ul>
+  </section>
+
+  <script>
+    async function loadUsers() {
+      const response = await fetch("http://127.0.0.1:8000/users");
+      const data = await response.json();
+
+      const dropdown = document.getElementById("user-dropdown");
+      dropdown.innerHTML = data.users.map(uid => `<option value="${uid}">User ${uid}</option>`).join("");
+
+      const initialUser = dropdown.value;
+      document.getElementById("user_id").value = initialUser;
+      loadAll(initialUser);
+    }
+
+    function changeUser() {
+      const userId = document.getElementById("user-dropdown").value;
+      document.getElementById("user_id").value = userId;
+      loadAll(userId);
+    }
+
+    function loadAll(userId) {
+  loadStory(userId);
+  loadComments(userId); // no filters here
+  loadTagCloud(userId);
+  loadUserSummary(userId);
+  renderEmotionChart(userId);
+}
+
+    async function loadUserSummary(userId) {
+      const response = await fetch(`http://127.0.0.1:8000/users/${userId}/summary`);
+      const data = await response.json();
+
+      document.getElementById("summary-content").innerHTML = `
+        <p><strong>Total Comments:</strong> ${data.total_comments}</p>
+        <p><strong>Top Emotions:</strong> ${data.top_emotions.map(e => `${e[0]} (${e[1]})`).join(", ")}</p>
+        <p><strong>Top Tones:</strong> ${data.top_tones.map(t => `${t[0]} (${t[1]})`).join(", ")}</p>
+        <p><strong>Top Tags:</strong> ${data.top_tags.map(t => `${t[0]} (${t[1]})`).join(", ")}</p>
+        <p><strong>Top Idioms:</strong> ${data.top_idioms.map(i => `${i[0]} (${i[1]})`).join(", ")}</p>
+        <p><strong>Seasonal Events:</strong> ${data.seasonal_events.join(", ")}</p>
+      `;
+    }
+
+    async function renderEmotionChart(userId) {
+      const response = await fetch(`http://127.0.0.1:8000/users/${userId}/summary`);
+      const data = await response.json();
+
+      const ctx = document.getElementById("emotionChart").getContext("2d");
+      new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: data.top_emotions.map(e => e[0]),
+          datasets: [{
+            label: "Top Emotions",
+            data: data.top_emotions.map(e => e[1]),
+            backgroundColor: ["#3b82f6", "#10b981", "#f59e0b"]
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: { beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    async function loadStory(userId) {
+      const response = await fetch(`http://127.0.0.1:8000/story/${userId}`);
+      const data = await response.json();
+
+      if (data.story) {
+        const story = data.story;
+
+        document.getElementById("summary").innerHTML = `
+          <h2 class="text-xl font-semibold mb-2">Story Summary</h2>
+          <p><strong>Region:</strong> ${story.region || "N/A"}</p>
+          <p><strong>Emotion:</strong> ${story.emotion}</p>
+          <p><strong>Tone:</strong> ${story.tone}</p>
+          <p><strong>Tags:</strong> ${story.tags.join(", ")}</p>
+          <p><strong>Themes:</strong> ${story.themes.join(", ")}</p>
+          <p><strong>Idioms:</strong> ${story.idioms.join(", ")}</p>
+        `;
+
+        document.getElementById("seasonal-events").innerHTML = `
+          <h2 class="text-xl font-semibold mb-2">Seasonal Context</h2>
+          <ul class="list-disc ml-6">${story.events.map(e => `<li>${e}</li>`).join("")}</ul>
+        `;
+
+        document.getElementById("story-paragraphs").innerHTML = `
+          <h2 class="text-xl font-semibold mb-2">Generated Story</h2>
+          ${story.paragraphs.map(p => `<p>${p}</p>`).join("")}
+        `;
+      } else {
+        document.getElementById("summary").innerHTML = `<p>No story found for user ${userId}</p>`;
+      }
+    }
+
+    async function loadComments(userId, emotion = null, tag = null) {
+  let url = `http://127.0.0.1:8000/comment?user_id=${userId}`;
+  if (emotion && emotion.trim() !== "") url += `&emotion=${encodeURIComponent(emotion)}`;
+  if (tag && tag.trim() !== "") url += `&tag=${encodeURIComponent(tag)}`;
+
+  const response = await fetch(url);
+  const data = await response.json();
+
+  const list = document.getElementById("comment-list");
+  if (data.comments && data.comments.length > 0) {
+    list.innerHTML = data.comments.map(c => `<li>${c.text}</li>`).join("");
+  } else {
+    list.innerHTML = `<li class="text-gray-500">No comments found for this filter.</li>`;
+  }
+}
+
+<script>
+  async function loadUsers() {
+    try {
+      const response = await fetch("http://127.0.0.1:8000/users");
+      const data = await response.json();
+
+      const dropdown = document.getElementById("user-dropdown");
+      dropdown.innerHTML = data.users.map(uid => `<option value="${uid}">User ${uid}</option>`).join("");
+
+      const initialUser = dropdown.value;
+      document.getElementById("user_id").value = initialUser;
+      loadAll(initialUser);
+    } catch (error) {
+      console.error("Failed to load users:", error);
+    }
+  }
+
+  function changeUser() {
+    const userId = document.getElementById("user-dropdown").value;
+    document.getElementById("user_id").value = userId;
+    loadAll(userId);
+  }
+
+  function loadAll(userId) {
+    loadStory(userId);
+    loadComments(userId);
+    loadTagCloud(userId);
+    loadUserSummary(userId);
+    renderEmotionChart(userId);
+  }
+
+  async function loadUserSummary(userId) {
+    const response = await fetch(`http://127.0.0.1:8000/users/${userId}/summary`);
+    const data = await response.json();
+
+    document.getElementById("summary-content").innerHTML = `
+      <p><strong>Total Comments:</strong> ${data.total_comments}</p>
+      <p><strong>Top Emotions:</strong> ${data.top_emotions.map(e => `${e[0]} (${e[1]})`).join(", ")}</p>
+      <p><strong>Top Tones:</strong> ${data.top_tones.map(t => `${t[0]} (${t[1]})`).join(", ")}</p>
+      <p><strong>Top Tags:</strong> ${data.top_tags.map(t => `${t[0]} (${t[1]})`).join(", ")}</p>
+      <p><strong>Top Idioms:</strong> ${data.top_idioms.map(i => `${i[0]} (${i[1]})`).join(", ")}</p>
+      <p><strong>Seasonal Events:</strong> ${data.seasonal_events.join(", ")}</p>
+    `;
+  }
+
+  async function renderEmotionChart(userId) {
+    const response = await fetch(`http://127.0.0.1:8000/users/${userId}/summary`);
+    const data = await response.json();
+
+    const ctx = document.getElementById("emotionChart").getContext("2d");
+    new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: data.top_emotions.map(e => e[0]),
+        datasets: [{
+          label: "Top Emotions",
+          data: data.top_emotions.map(e => e[1]),
+          backgroundColor: ["#3b82f6", "#10b981", "#f59e0b"]
+        }]
+      },
+      options: {
+        responsive: true,
+        scales: {
+          y: { beginAtZero: true }
+        }
+      }
+    });
+  }
+
+  async function loadStory(userId) {
+    const response = await fetch(`http://127.0.0.1:8000/story/${userId}`);
+    const data = await response.json();
+
+    if (data.story) {
+      const story = data.story;
+
+      document.getElementById("summary").innerHTML = `
+        <h2 class="text-xl font-semibold mb-2">Story Summary</h2>
+        <p><strong>Region:</strong> ${story.region || "N/A"}</p>
+        <p><strong>Emotion:</strong> ${story.emotion}</p>
+        <p><strong>Tone:</strong> ${story.tone}</p>
+        <p><strong>Tags:</strong> ${story.tags.join(", ")}</p>
+        <p><strong>Themes:</strong> ${story.themes.join(", ")}</p>
+        <p><strong>Idioms:</strong> ${story.idioms.join(", ")}</p>
+      `;
+
+      document.getElementById("seasonal-events").innerHTML = `
+        <h2 class="text-xl font-semibold mb-2">Seasonal Context</h2>
+        <ul class="list-disc ml-6">${story.events.map(e => `<li>${e}</li>`).join("")}</ul>
+      `;
+
+      document.getElementById("story-paragraphs").innerHTML = `
+        <h2 class="text-xl font-semibold mb-2">Generated Story</h2>
+        ${story.paragraphs.map(p => `<p>${p}</p>`).join("")}
+      `;
+    } else {
+      document.getElementById("summary").innerHTML = `<p>No story found for user ${userId}</p>`;
+    }
+  }
+
+  async function loadComments(userId, emotion = null, tag = null) {
+    let url = `http://127.0.0.1:8000/comment?user_id=${userId}`;
+    if (emotion && emotion.trim() !== "") url += `&emotion=${encodeURIComponent(emotion)}`;
+    if (tag && tag.trim() !== "") url += `&tag=${encodeURIComponent(tag)}`;
+
+    const response = await fetch(url);
+    const data = await response.json();
+
+    const list = document.getElementById("comment-list");
+    if (data.comments && data.comments.length > 0) {
+      list.innerHTML = data.comments.map(c => `<li>${c.text}</li>`).join("");
+    } else {
+      list.innerHTML = `<li class="text-gray-500">No comments found for this filter.</li>`;
+    }
+  }
+
+  function applyFilters() {
+    const userId = document.getElementById("user-dropdown").value;
+    const emotion = document.getElementById("emotion-filter").value;
+    const tag = document.getElementById("tag-filter").value;
+    loadComments(userId, emotion, tag);
+  }
+
+  async function submitComment(event) {
+    event.preventDefault();
+
+    const userId = document.getElementById("user_id").value;
+    const text = document.getElementById("text").value;
+
+    const response = await fetch("http://127.0.0.1:8000/comment", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: parseInt(userId), text })
+    });
+
+    const result = await response.json();
+    document.getElementById("submit-status").textContent = result.message;
+
+    loadAll(userId);
+  }
+
+  // Initial load
+  loadUsers();
+</script>
